@@ -98,10 +98,10 @@ export function createDiscovery(events, communities, archive) {
     filtered(now) {
       return events.filter((e) => matches(e, now));
     },
-    places(matches, now) {
+    places(matchingEvents, now) {
       const filteredProgram = !!(current.q || current.category || current.attendance ||
         current.from || current.until || current.community);
-      const localEvents = matches
+      const localEvents = matchingEvents
         .filter((e) => e.country && e.status !== "cancelled")
         .map((e) => {
           const sinceReview = now - Date.parse(e.updated);
