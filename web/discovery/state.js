@@ -53,8 +53,8 @@ export function createDiscovery(events, communities, archive) {
     if (url.href !== location.href) history[push ? "pushState" : "replaceState"](null, "", url);
     publish(next);
   }
-  function matches(e, now) {
-    if ((current.period === "past") !== isPast(e, now)) return false;
+  function matches(e, now, period = current.period) {
+    if ((period === "past") !== isPast(e, now)) return false;
     if (current.community && current.community !== e.communityId) return false;
     if (["country", "city", "category", "attendance"].some((k) => current[k] && current[k] !== e[k])) return false;
     if ((current.from && e.lastDay < current.from) || (current.until && e.firstDay > current.until)) return false;
@@ -99,7 +99,8 @@ export function createDiscovery(events, communities, archive) {
       return events.filter((e) => matches(e, now));
     },
     places(matches, now) {
-      const restricted = filterKeys.some((k) => current[k]) || !!current.community;
+      const filteredProgram = !!(current.q || current.category || current.attendance ||
+        current.from || current.until || current.community);
       const localEvents = matches
         .filter((e) => e.country && e.status !== "cancelled")
         .map((e) => {
@@ -115,17 +116,7 @@ export function createDiscovery(events, communities, archive) {
       const hosts = new Set(localEvents.filter((e) => !e.overviewOnly).map((e) => e.communityId));
       for (const c of communities) {
         if (c.latitude == null || hosts.has(c.id)) continue;
-        if (
-          restricted &&
-          current.community !== c.id &&
-          (current.q ||
-            current.category ||
-            current.attendance ||
-            current.from ||
-            current.until ||
-            current.community)
-        )
-          continue;
+        if (filteredProgram && current.community !== c.id) continue;
         if ((current.country && current.country !== c.country) || (current.city && current.city !== c.city))
           continue;
         // An online gathering may carry a photograph explicitly named for the host city.
@@ -135,10 +126,10 @@ export function createDiscovery(events, communities, archive) {
         );
         places.push({ ...c, artwork: photo?.artwork || c.artwork, thumbnail: photo?.thumbnail || c.artwork });
       }
-      // The unfiltered country cards cover the same upcoming and past gatherings as the country reader.
-      if (!restricted && current.period === "upcoming") {
+      // Keep the country's total when returning from its reader to a geographically filtered globe.
+      if (!filteredProgram && current.period === "upcoming") {
         for (const event of events) {
-          if (event.country && event.status !== "cancelled" && isPast(event, now))
+          if (event.country && event.status !== "cancelled" && matches(event, now, "past"))
             places.push({ ...event, overviewOnly: true });
         }
       }
