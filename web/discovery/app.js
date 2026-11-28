@@ -239,7 +239,7 @@ function initAtlas({ events, communities }) {
     const [collection, storyId] = s.mode.split("/");
     const storyPlace = storyId && (collection === "events" ? eventIndex : groupIndex).get(storyId);
     if (selected?.latitude != null && !places.some((p) => p.id === selected.id)) places.push(selected);
-    const signature = places.map((p) => [p.kind, p.id, Boolean(p.ongoing), Boolean(p.recent)].join(":")).join("|");
+    const signature = places.map((p) => [p.kind, p.id, Boolean(p.ongoing), Boolean(p.recent), Boolean(p.overviewOnly)].join(":")).join("|");
     if (globe && signature !== renderedPlaces) {
       globe.setPlaces(places);
       renderedPlaces = signature;

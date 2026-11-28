@@ -100,18 +100,19 @@ export function createDiscovery(events, communities, archive) {
     },
     places(matches, now) {
       const restricted = filterKeys.some((k) => current[k]) || !!current.community;
-      const physical = matches
-        .filter((e) => e.latitude != null && e.status !== "cancelled")
+      const localEvents = matches
+        .filter((e) => e.country && e.status !== "cancelled")
         .map((e) => {
           const sinceReview = now - Date.parse(e.updated);
           return {
             ...e,
+            overviewOnly: e.latitude == null,
             ongoing: Date.parse(e.start) <= now && !isPast(e, now),
             recent: sinceReview >= 0 && sinceReview < 86400000 && !isPast(e, now),
           };
         });
-      const places = [...physical];
-      const hosts = new Set(physical.map((e) => e.communityId));
+      const places = [...localEvents];
+      const hosts = new Set(localEvents.filter((e) => !e.overviewOnly).map((e) => e.communityId));
       for (const c of communities) {
         if (c.latitude == null || hosts.has(c.id)) continue;
         if (
@@ -133,6 +134,13 @@ export function createDiscovery(events, communities, archive) {
           (e) => e.communityId === c.id && e.thumbnail && (e.city === c.city || e.thumbnail.endsWith(cityImage)),
         );
         places.push({ ...c, artwork: photo?.artwork || c.artwork, thumbnail: photo?.thumbnail || c.artwork });
+      }
+      // The unfiltered country cards cover the same upcoming and past gatherings as the country reader.
+      if (!restricted && current.period === "upcoming") {
+        for (const event of events) {
+          if (event.country && event.status !== "cancelled" && isPast(event, now))
+            places.push({ ...event, overviewOnly: true });
+        }
       }
       return places;
     },

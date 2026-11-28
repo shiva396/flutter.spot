@@ -22,7 +22,9 @@ export async function mountWorld(stage, options = {}) {
   stage.append(canvas, hit);
   const overlay = makeOverlays(stage, (group, level) => {
     const place = group.representative;
-    if (group.items.length > 1 && level < 3) {
+    if (level === 0) {
+      options.onCountry?.(place.country, place.latitude, place.longitude);
+    } else if (group.items.length > 1 && level < 3) {
       // Skip empty intermediate levels when a city's listings all share the same coordinates.
       const colocated = group.items.every(
         (p) =>
@@ -35,7 +37,7 @@ export async function mountWorld(stage, options = {}) {
         place.longitude,
         colocated
           ? CAMERA.eventZoom
-          : [CAMERA.overviewZoom, CAMERA.countryZoom, CAMERA.regionZoom, CAMERA.cityZoom][level + 1] + 0.05,
+          : (level === 1 ? CAMERA.regionZoom : CAMERA.cityZoom) + 0.05,
       );
     } else {
       focus(place);

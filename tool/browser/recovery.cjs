@@ -159,9 +159,12 @@ async function check() {
       (before) => document.querySelector(".coordinates").textContent !== before,
       initial,
     );
+    // Zoom past the country summaries, then follow a regional cluster into a city.
+    const countryCard = await desktop.locator(".world-postcard").first().elementHandle();
+    await desktop.locator("[data-camera=in]").click();
+    await desktop.locator("[data-camera=in]").click();
+    await desktop.waitForFunction(button => !button.isConnected, countryCard);
     const card = desktop.locator(".world-postcard:not(.world-stack)").first();
-    // At world scale every visible postcard can represent multiple communities.
-    // Follow the clusters into a city before selecting an individual listing.
     for (let level = 0; level < 4 && !(await card.count()); level++) {
       const cluster = desktop.locator(".world-stack").first();
       const previous = await cluster.elementHandle();
