@@ -9,7 +9,6 @@ export const CAMERA = Object.freeze({
   pinchGain: 1.9,
   dragDegrees: 90,
   maxLatitude: 89.5,
-  overviewZoom: 1.25,
   countryZoom: 1.55,
   regionZoom: 2.15,
   cityZoom: 2.85,

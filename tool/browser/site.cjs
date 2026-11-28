@@ -11,6 +11,7 @@ const url = (path) => new URL(path, root).href;
 async function atlas(page) {
   await page.goto(root.href);
   const data = await page.locator("#atlas-data").evaluate((node) => JSON.parse(node.textContent));
+  assert.equal(await page.locator("[data-directory-id]").count(), 0, "The unopened directory stays out of the globe DOM");
   const cards = page.locator(".event-card:visible");
   const expectedOrder = (past) =>
     data.events
@@ -42,6 +43,24 @@ async function atlas(page) {
     return { spread, restored: Math.abs(initial - diameter()) <= 1 };
   });
   assert(gesture.spread > 2.1 && gesture.spread < 2.2 && gesture.restored);
+  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+  const indiaEvents = data.events.filter((event) => event.country === "India" && event.status !== "cancelled");
+  const countLabel = indiaEvents.length + (indiaEvents.length === 1 ? " event" : " events");
+  const india = page.getByRole("button", { name: /^Explore India,/ });
+  await india.waitFor();
+  assert.equal(await india.locator(".world-caption").textContent(), "India");
+  assert.equal(await india.locator(".world-card-count").textContent(), countLabel);
+  const countries = await page.locator(".world-caption").allTextContents();
+  assert.equal(new Set(countries).size, countries.length);
+  await india.click();
+  await page.getByRole("heading", { name: "India", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("city"), null);
+  for (const event of indiaEvents) assert(await page.locator('#place a[href$="/events/' + event.id + '/"]').isVisible());
+  await page.getByRole("link", { name: "Globe", exact: true }).click();
+  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+  await page.getByRole("button", { name: "Explore India, " + countLabel, exact: true }).waitFor();
+  await page.getByRole("button", { name: "Close place preview" }).click();
+  await india.waitFor();
   assert.equal(await cards.count(), 0);
   assert(await page.locator(".globe-pages").isHidden());
   assert(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1));
@@ -114,7 +133,10 @@ async function atlas(page) {
   await page.locator("#notifications #push-status").waitFor();
   assert.equal(new URL(page.url()).pathname, root.pathname);
   await page.goto(url("archive/"));
-  await page.locator(".split-heading [data-view=world]").click();
+  const archiveGlobe = page.locator(".split-heading [data-view=world]");
+  assert.equal(new URL(await archiveGlobe.getAttribute("href"), root).searchParams.get("period"), "past");
+  await archiveGlobe.click();
+  await page.waitForURL(target => target.pathname === root.pathname && target.hash === "#world");
   assert.equal(new URL(page.url()).searchParams.get("period"), "past");
   await page.goto(url("communities/"));
   const directorySearch = page.getByRole("searchbox", { name: "Search communities" });
@@ -288,6 +310,9 @@ eachBrowser(async (browser, name) => {
   const staticPage = await browser.newPage({ javaScriptEnabled: false });
   await staticPage.goto(root.href);
   assert(await staticPage.locator(".atlas-earth-poster").isVisible());
+  await staticPage.getByRole("link", { name: "Communities", exact: true }).click();
+  assert(await staticPage.getByRole("link", { name: "Flutter Nairobi", exact: true }).isVisible());
+  await staticPage.goBack();
   assert(await staticPage.locator("#program .filter-bar").isHidden());
   await staticPage.locator("[data-period=past]").click();
   assert.equal(

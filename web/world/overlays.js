@@ -14,7 +14,6 @@ const LAYOUT = Object.freeze({
 });
 
 function levelFor(zoom) {
-  if (zoom < CAMERA.overviewZoom) return -1;
   if (zoom < CAMERA.countryZoom) return 0;
   if (zoom < CAMERA.regionZoom) return 1;
   if (zoom < CAMERA.cityZoom) return 2;
@@ -22,7 +21,7 @@ function levelFor(zoom) {
 }
 
 function groupKey(place, level) {
-  if (level <= 0) return place.country;
+  if (level === 0) return place.country;
   if (level === 1)
     return [place.country, Math.round(place.latitude / 7), Math.round(place.longitude / 7)].join("|");
   if (level === 2) return [place.city, place.country].join("|");
@@ -32,34 +31,20 @@ function groupKey(place, level) {
 function groupsAt(places, level) {
   const groups = new Map();
   for (const place of places) {
+    if (level === 0 ? place.status === "cancelled" : place.overviewOnly) continue;
     const key = groupKey(place, level);
-    const group = groups.get(key) || { key, items: [] };
-    group.items.push(place);
+    const group = groups.get(key) || { key, items: [], eventCount: 0 };
+    if (place.kind === "event") group.eventCount++;
+    if (Number.isFinite(place.latitude) && Number.isFinite(place.longitude)) group.items.push(place);
     groups.set(key, group);
   }
-  let entries = [...groups.values()];
-  if (level < 0) {
-    // At world scale, nearby national clusters share a single postcard.
-    const nearby = [];
-    const threshold = Math.cos((14 * Math.PI) / 180);
-    for (const group of entries) {
-      const anchor = group.items[0];
-      const cluster = nearby.find(
-        (other) => project(anchor.latitude, anchor.longitude, other.items[0]).z > threshold,
-      );
-      if (cluster) cluster.items.push(...group.items);
-      else nearby.push(group);
-    }
-    entries = nearby;
-  }
-  return entries.map((group) => {
-    const events = group.items.filter((item) => item.kind === "event");
+  return [...groups.values()].filter((group) => group.items.length).map((group) => {
     const representative =
-      events.find((item) => item.ongoing) ||
-      events[0] ||
+      group.items.find((item) => item.ongoing) ||
+      group.items.find((item) => item.kind === "event") ||
       group.items.find((item) => item.artwork) ||
       group.items[0];
-    return { ...group, representative, events };
+    return { ...group, representative };
   });
 }
 
@@ -82,24 +67,23 @@ export function makeOverlays(stage, activate) {
   const shown = new Map();
 
   function makeCard(group, level) {
-    const { representative: place, items, events } = group;
+    const { representative: place, items, eventCount } = group;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "world-postcard";
     button.dataset.kind = place.kind;
-    const count = items.length;
-    const international = items.some((item) => item.country !== place.country);
-    const multiCity = items.some((item) => item.city !== place.city);
-    let label = place.city || place.country;
-    if (level >= 3) label = place.title;
-    else if (level <= 0 && multiCity && !international) label = place.country;
+    const countryCard = level === 0;
+    const label = countryCard ? place.country : level >= 3 ? place.title : place.city || place.country;
+    const eventLabel = eventCount + (eventCount === 1 ? " event" : " events");
     let description = place.title;
-    if (items.length > 1) {
+    if (countryCard) {
+      description = place.country + ", " + eventLabel;
+    } else if (items.length > 1) {
       const parts = [];
-      if (events.length) parts.push(events.length + " event" + (events.length === 1 ? "" : "s"));
-      const communities = items.length - events.length;
+      if (eventCount) parts.push(eventLabel);
+      const communities = items.length - eventCount;
       if (communities) parts.push(communities + " communit" + (communities === 1 ? "y" : "ies"));
-      description = parts.join(" and ") + (international ? " around " : " in ") + label;
+      description = parts.join(" and ") + " in " + label;
       button.classList.add("world-stack");
     }
     button.setAttribute("aria-label", "Explore " + description);
@@ -119,10 +103,10 @@ export function makeOverlays(stage, activate) {
     caption.className = "world-caption";
     caption.textContent = label || place.title;
     button.append(picture, caption);
-    if (count > 1) {
+    if (countryCard || items.length > 1) {
       const badge = document.createElement("span");
       badge.className = "world-card-count";
-      badge.textContent = String(count);
+      badge.textContent = countryCard ? eventLabel : String(items.length);
       button.append(badge);
     }
     button.addEventListener("click", () => activate(group, level));
@@ -146,7 +130,7 @@ export function makeOverlays(stage, activate) {
   }
   return {
     setPlaces(next) {
-      places = next.filter((p) => Number.isFinite(p.latitude) && Number.isFinite(p.longitude));
+      places = next;
       lastLevel = undefined;
       for (const [key, node] of shown) remove(key, node);
     },
@@ -169,11 +153,14 @@ export function makeOverlays(stage, activate) {
         const ax = width / 2 + x * radius,
           ay = height / 2 - y * radius;
         if (z < LAYOUT.horizonCutoff || ax < 1 || ay < 1 || ax > width - 1 || ay > height - 1) continue;
-        const focused = group.items.some((item) => [item.kind, item.id].join("|") === selectedKey);
-        const priority = (focused ? 6 : 0) + (place.ongoing ? 3 : 0) + (group.events.length ? 2 : 0) + z;
-        candidates.push({ group, ax, ay, focused, priority });
+        const focused = !!selectedKey && group.items.some((item) => [item.kind, item.id].join("|") === selectedKey);
+        const priority = (focused ? 6 : 0) + (place.ongoing ? 3 : 0) + (group.eventCount ? 2 : 0);
+        candidates.push({ group, ax, ay, z, focused, priority });
       }
-      candidates.sort((a, b) => b.priority - a.priority || a.group.key.localeCompare(b.group.key));
+      candidates.sort((a, b) =>
+        b.priority - a.priority ||
+        (level === 0 ? b.group.eventCount - a.group.eventCount : 0) ||
+        b.z - a.z || a.group.key.localeCompare(b.group.key));
       const boxes = [],
         keep = new Set();
       for (const { group, ax, ay, focused } of candidates) {
